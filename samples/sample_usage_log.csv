@@ -1,0 +1,9 @@
+date,equipment_name,user_name,affiliation,start_time,end_time,duration,purpose,notes,confidence,review_status
+2024-01-15,confocal,이지행,(주)회사이름,14:00,15:00,60,세포 이미징 실험,,0.92,OK
+2024-01-15,HPLC,김철수,ABC Bio Inc.,09:30,11:00,90,단백질 분리 분석,,0.88,OK
+2024-01-16,공초점현미경,User A,주식회사 샘플바이오,14:00,15:00,60,형광 현미경 관찰,,0.75,Needs Review
+2024-01-16,LC-MS,박영희,Sample University,10:00,12:00,120,대사체 분석,,0.91,OK
+2024-01-17,qPCR,Researcher 1,Bio Lab Co. Ltd.,13:00,14:30,90,유전자 발현 분석,,0.85,OK
+2024-01-17,원심분리기,User B,(주)샘플연구소,09:00,09:30,30,세포 분리,,0.79,Needs Review
+2024-01-18,Incubator,Researcher 2,ABC Bio Co. Ltd.,08:00,17:00,540,세포 배양,,0.95,OK
+2024-01-18,GC-MS,김철수,Sample Institute,14:00,16:00,120,휘발성 화합물 분석,,0.87,OK
