@@ -1,5 +1,13 @@
 """EasyOCR wrapper supporting Korean + English mixed text."""
 
+# macOS Python does not include system CA certificates by default.
+# Patching SSL to use certifi's bundle before importing easyocr prevents
+# the "CERTIFICATE_VERIFY_FAILED" error when downloading model weights.
+import os
+import certifi
+os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+os.environ.setdefault("REQUESTS_CA_BUNDLE", certifi.where())
+
 import easyocr
 import numpy as np
 from typing import List, Dict, Any

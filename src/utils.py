@@ -4,6 +4,12 @@ import pandas as pd
 from datetime import datetime, timedelta
 from typing import Optional
 
+# Characters treated as "same as the row above" (ditto marks)
+_DITTO_VALUES = {'"', '〃', "''", '"', '동상', '상동', '위와같음', '위와 같음'}
+
+# Columns excluded from ditto resolution (numeric/computed)
+_DITTO_SKIP_COLS = {"confidence", "duration", "equipment_match_score", "user_match_score"}
+
 
 def calculate_duration(start_time: str, end_time: str) -> Optional[int]:
     """Return duration in minutes between HH:MM strings, or None if unparseable."""
@@ -37,6 +43,43 @@ def build_review_status(row: dict, confidence: float, threshold: float = 0.80) -
     if missing:
         return "Needs Review"
     return "OK"
+
+
+def resolve_ditto_marks(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Replace ditto-mark cells with the value from the row above.
+
+    Ditto marks recognised: " 〃 '' 동상 상동 위와같음 위와 같음
+    When start_time or end_time is filled this way, duration is recalculated.
+
+    Operates row-by-row from top to bottom so chains (row 3 copies row 2
+    which copied row 1) resolve correctly.
+    """
+    if df.empty:
+        return df
+
+    df = df.copy()
+    target_cols = [c for c in df.columns if c not in _DITTO_SKIP_COLS]
+
+    for i in range(1, len(df)):
+        time_updated = False
+        for col in target_cols:
+            cell = str(df.at[i, col]).strip()
+            if cell in _DITTO_VALUES:
+                df.at[i, col] = df.at[i - 1, col]
+                if col in ("start_time", "end_time"):
+                    time_updated = True
+
+        # Recalculate duration when time fields were filled from above
+        if time_updated:
+            dur = calculate_duration(
+                str(df.at[i, "start_time"]),
+                str(df.at[i, "end_time"]),
+            )
+            if dur is not None:
+                df.at[i, "duration"] = dur
+
+    return df
 
 
 def load_csv_config(path: str) -> list[str]:

@@ -18,6 +18,7 @@ from src.ocr import run_ocr
 from src.parser import parse_ocr_results
 from src.fuzzy_matcher import apply_fuzzy_matching
 from src.excel_writer import dataframe_to_excel
+from src.utils import resolve_ditto_marks
 
 # ---------------------------------------------------------------------------
 # Page config
@@ -136,6 +137,9 @@ if uploaded_files:
 
         df = pd.DataFrame(all_records)
         df = _ensure_columns(df)
+
+        # Replace ditto marks (" / 〃) with the value from the row above
+        df = resolve_ditto_marks(df)
 
         # Show review count
         needs_review = (df["review_status"] == "Needs Review").sum()
