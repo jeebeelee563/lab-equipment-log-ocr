@@ -18,7 +18,7 @@ from src.ocr import run_ocr
 from src.parser import parse_ocr_results
 from src.fuzzy_matcher import apply_fuzzy_matching
 from src.excel_writer import dataframe_to_excel
-from src.utils import resolve_ditto_marks
+from src.utils import resolve_ditto_marks, COLUMN_LABELS_KO
 
 # ---------------------------------------------------------------------------
 # Page config
@@ -90,7 +90,7 @@ if uploaded_files:
         # Reset again before preprocessing reads the bytes
         uploaded_file.seek(0)
 
-        with st.spinner("Preprocessing image…"):
+        with st.spinner("이미지 전처리 중…"):
             try:
                 display_img, ocr_array = preprocess_image(uploaded_file)
             except Exception as e:
@@ -102,7 +102,7 @@ if uploaded_files:
             st.image(display_img, use_container_width=True)
 
         # --- OCR ---
-        with st.spinner("Running OCR (this may take a moment)…"):
+        with st.spinner("OCR 실행 중 (잠시 기다려주세요)…"):
             try:
                 ocr_output = run_ocr(ocr_array)
             except Exception as e:
@@ -129,10 +129,10 @@ if uploaded_files:
     # -----------------------------------------------------------------------
     if all_records:
         st.divider()
-        st.header("Review and edit extracted records")
+        st.header("추출 결과 확인 및 수정")
         st.markdown(
-            "Rows highlighted in the table are flagged **Needs Review** — "
-            "please check and correct them before downloading."
+            "**검토상태**가 **Needs Review**인 행은 노란색으로 표시됩니다. "
+            "다운로드 전에 직접 수정해주세요."
         )
 
         df = pd.DataFrame(all_records)
@@ -141,15 +141,18 @@ if uploaded_files:
         # Replace ditto marks (" / 〃) with the value from the row above
         df = resolve_ditto_marks(df)
 
-        # Show review count
+        # Show review count (before column rename so key stays consistent)
         needs_review = (df["review_status"] == "Needs Review").sum()
         if needs_review:
-            st.warning(f"{needs_review} row(s) flagged for review.")
+            st.warning(f"검토 필요 항목: {needs_review}행 — 다운로드 전에 확인 및 수정해주세요.")
         else:
-            st.success("All rows passed automatic validation.")
+            st.success("모든 행이 자동 검증을 통과했습니다.")
+
+        # Rename columns to Korean for display and Excel export
+        df_ko = df.rename(columns=COLUMN_LABELS_KO)
 
         edited_df = st.data_editor(
-            df,
+            df_ko,
             use_container_width=True,
             num_rows="dynamic",
             key="main_editor",
@@ -157,18 +160,18 @@ if uploaded_files:
 
         # --- Download ---
         st.divider()
-        st.subheader("Download Excel")
+        st.subheader("엑셀 다운로드")
 
         try:
             excel_bytes = dataframe_to_excel(edited_df)
             st.download_button(
-                label="Download as Excel (.xlsx)",
+                label="엑셀 파일 다운로드 (.xlsx)",
                 data=excel_bytes,
-                file_name="lab_equipment_log.xlsx",
+                file_name="장비사용기록.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
         except Exception as e:
-            st.error(f"Excel export failed: {e}")
+            st.error(f"엑셀 내보내기 실패: {e}")
 
 else:
     st.info("Upload one or more images above to get started.")

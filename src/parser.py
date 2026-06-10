@@ -83,18 +83,27 @@ def group_ocr_by_row(ocr_results: list[dict]) -> list[list[dict]]:
 
 
 # ---------------------------------------------------------------------------
-# Header row detection
+# Header row detection — two tiers
 # ---------------------------------------------------------------------------
 
+# Tier-1: any header-like row (equipment info, title, column labels, …)
 _HEADER_KEYWORDS = {
-    # Korean
     "날짜", "일자", "일시", "장비", "기기", "기계", "장비명", "기기명",
     "사용자", "성명", "이름", "사용자명", "소속", "기관", "소속기관",
     "시작", "종료", "시간", "사용시간", "시작시간", "종료시간",
     "목적", "사용목적", "용도", "비고", "메모", "확인",
-    # English
     "date", "equipment", "user", "name", "affiliation", "organization",
     "start", "end", "time", "duration", "purpose", "notes", "remark",
+}
+
+# Tier-2: the specific data-entry header that marks column labels for user records.
+# Must have at least one USER token AND one TIME token to qualify.
+_DATA_HEADER_USER = {
+    "사용자", "성명", "이름", "사용자명", "user", "name",
+}
+_DATA_HEADER_TIME = {
+    "시작", "종료", "시간", "시작시간", "종료시간", "사용시간",
+    "start", "end", "time", "duration",
 }
 
 
@@ -103,6 +112,23 @@ def _is_header_row(row_items: list[dict]) -> bool:
     tokens = [r.get("text", "").strip().lower() for r in row_items]
     hits = sum(1 for t in tokens if t in _HEADER_KEYWORDS)
     return hits >= max(1, len(tokens) // 3)
+
+
+def _is_data_entry_header(row_items: list[dict]) -> bool:
+    """
+    Return True only for the row that labels the user-data columns.
+    Requires both a user-name token and a time token to be present.
+    This lets us skip equipment-info rows like "장비명: 공초점현미경".
+    """
+    tokens = {r.get("text", "").strip().lower() for r in row_items}
+    # Also check substrings for compound tokens (e.g. "시작시간" contains "시작")
+    def _any_match(keyword_set: set) -> bool:
+        return any(
+            kw == tok or kw in tok
+            for tok in tokens
+            for kw in keyword_set
+        )
+    return _any_match(_DATA_HEADER_USER) and _any_match(_DATA_HEADER_TIME)
 
 
 # ---------------------------------------------------------------------------
@@ -414,16 +440,25 @@ def parse_ocr_results(ocr_results: list[dict]) -> list[dict]:
     if not rows:
         return []
 
-    # --- Detect header row ---
+    # --- Find the data-entry header row ---
+    # Scan every row (not just the first) so equipment-info rows above the
+    # actual column-label row are skipped automatically.
     column_map: list[tuple[float, float, str]] = []
-    data_rows: list[list[dict]] = []
+    data_header_idx: int | None = None
 
-    first_idx = 0
-    if _is_header_row(rows[0]):
-        column_map = _build_column_map(rows[0])
-        first_idx = 1
+    for i, row in enumerate(rows):
+        if _is_data_entry_header(row):
+            column_map = _build_column_map(row)
+            data_header_idx = i
+            break
 
-    data_rows = rows[first_idx:]
+    # Rows before the data-entry header are metadata (title, equipment info…)
+    # and are excluded from record parsing.
+    if data_header_idx is not None:
+        data_rows = rows[data_header_idx + 1:]
+    else:
+        # No column-label header found — try every non-header row with regex
+        data_rows = rows
 
     records: list[dict] = []
 
@@ -431,8 +466,8 @@ def parse_ocr_results(ocr_results: list[dict]) -> list[dict]:
         if not row_items:
             continue
 
-        # Skip rows that are themselves headers (multi-page logs sometimes repeat)
-        if _is_header_row(row_items):
+        # Skip any repeated header rows inside the data section
+        if _is_data_entry_header(row_items) or _is_header_row(row_items):
             continue
 
         # Compute average confidence for this row

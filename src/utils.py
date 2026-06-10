@@ -4,6 +4,30 @@ import pandas as pd
 from datetime import datetime, timedelta
 from typing import Optional
 
+# ---------------------------------------------------------------------------
+# Korean column label mapping  (internal key → display label)
+# ---------------------------------------------------------------------------
+
+COLUMN_LABELS_KO: dict[str, str] = {
+    "date":                 "날짜",
+    "equipment_name":       "장비명",
+    "user_name":            "사용자",
+    "affiliation":          "소속",
+    "start_time":           "시작시간",
+    "end_time":             "종료시간",
+    "duration":             "사용시간(분)",
+    "purpose":              "사용목적",
+    "notes":                "비고",
+    "confidence":           "OCR신뢰도",
+    "review_status":        "검토상태",
+    "equipment_match_score":"장비매칭점수",
+    "user_match_score":     "사용자매칭점수",
+}
+
+# Reverse map for restoring internal keys after user edits Korean-named columns
+COLUMN_LABELS_KO_INV: dict[str, str] = {v: k for k, v in COLUMN_LABELS_KO.items()}
+
+
 # Characters treated as "same as the row above" (ditto marks)
 _DITTO_VALUES = {'"', '〃', "''", '"', '동상', '상동', '위와같음', '위와 같음'}
 
