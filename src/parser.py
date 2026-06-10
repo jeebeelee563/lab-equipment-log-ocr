@@ -15,7 +15,7 @@ and mixed Korean-English strings are preserved as-is throughout.
 import re
 from typing import Optional
 
-from src.utils import calculate_duration, build_review_status
+from src.utils import calculate_duration, build_review_status, parse_duration_string
 
 
 # ---------------------------------------------------------------------------
@@ -319,6 +319,8 @@ _AFFILIATION_PATTERNS = [
     r"[A-Za-z][A-Za-z0-9\s]*\bLtd\.",
     r"[A-Za-z][A-Za-z0-9\s]*\bLLC\b",
     r"[가-힣]+(?:대학교|연구소|연구원|기업|회사)",
+    # Department/lab abbreviation with responsible person: ENT(김한수), BIO(홍길동)
+    r"[A-Za-z가-힣0-9\-]+\([가-힣A-Za-z0-9\s]+\)",
 ]
 
 
@@ -406,6 +408,14 @@ def _parse_row_text(row_text: str, avg_confidence: float) -> dict:
     return record
 
 
+def _fmt_minutes(minutes: Optional[int]) -> str:
+    """Format a minute count as 'Xh Ym' for display in notes, or '' if None."""
+    if minutes is None:
+        return ""
+    h, m = divmod(minutes, 60)
+    return f"{h}시간 {m}분" if h else f"{m}분"
+
+
 def _finalise_record(record: dict, avg_confidence: float) -> dict:
     """Normalise times and compute duration / review status on a column-mapped record."""
     # Normalise time fields if they came from column assignment
@@ -439,7 +449,14 @@ def _finalise_record(record: dict, avg_confidence: float) -> dict:
         record["start_time"] = start or ""
         record["end_time"]   = end   or ""
 
-    if record.get("start_time") and record.get("end_time"):
+    # If duration was assigned from a column, try to parse it as H:MM / minutes
+    raw_dur = record.get("duration", "")
+    if raw_dur and not str(raw_dur).lstrip("-").isdigit():
+        parsed = parse_duration_string(str(raw_dur))
+        record["duration"] = parsed if parsed is not None else raw_dur
+
+    # Calculate from start/end when duration is still missing
+    if not record.get("duration") and record.get("start_time") and record.get("end_time"):
         dur = calculate_duration(record["start_time"], record["end_time"])
         if dur is not None:
             record["duration"] = dur

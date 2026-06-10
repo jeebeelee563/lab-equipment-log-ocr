@@ -36,18 +36,69 @@ _DITTO_SKIP_COLS = {"confidence", "duration", "equipment_match_score", "user_mat
 
 
 def calculate_duration(start_time: str, end_time: str) -> Optional[int]:
-    """Return duration in minutes between HH:MM strings, or None if unparseable."""
+    """
+    Return duration in minutes between HH:MM strings.
+
+    Handles the common handwritten case where end time is written in
+    12-hour format without AM/PM (e.g. start=12:40, end=1:30 → 13:30).
+    Overnight equipment (incubators, sterilizers, dryers) produces a
+    negative delta which is returned as-is after adding 24 h.
+    """
     try:
         fmt = "%H:%M"
         start = datetime.strptime(start_time.strip(), fmt)
-        end = datetime.strptime(end_time.strip(), fmt)
+        end   = datetime.strptime(end_time.strip(), fmt)
         delta = end - start
+
+        # end < start: could be 12-hour PM notation or genuine overnight.
+        # Heuristic: if start is before 17:00 and end hour < 12,
+        # treat end as PM (e.g. "1:30" → 13:30).
+        # If start is 17:00 or later, assume overnight equipment
+        # (incubator, sterilizer, dryer running through the night).
         if delta.total_seconds() < 0:
-            # Overnight wrap — not expected for lab logs, return None
-            return None
+            if end.hour < 12 and start.hour < 17:
+                end_pm = end + timedelta(hours=12)
+                delta_pm = end_pm - start
+                if delta_pm.total_seconds() > 0:
+                    return int(delta_pm.total_seconds() // 60)
+            # Overnight
+            overnight = delta + timedelta(hours=24)
+            return int(overnight.total_seconds() // 60)
+
         return int(delta.total_seconds() // 60)
     except (ValueError, AttributeError):
         return None
+
+
+def parse_duration_string(raw: str) -> Optional[int]:
+    """
+    Parse a duration written directly in the 사용시간 column.
+    Supports:
+      "1:30"  → 90 min  (H:MM  = hours:minutes)
+      "90"    → 90 min  (bare minutes)
+      "1h30"  → 90 min
+      "1시간30분" → 90 min
+    Returns None if unrecognisable.
+    """
+    import re
+    raw = raw.strip()
+    # H:MM or HH:MM treated as hours:minutes (not a clock time)
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", raw)
+    if m:
+        return int(m.group(1)) * 60 + int(m.group(2))
+    # Bare integer → minutes
+    m = re.fullmatch(r"(\d+)", raw)
+    if m:
+        return int(m.group(1))
+    # "1h30" / "1H30"
+    m = re.fullmatch(r"(\d+)[hH](\d*)", raw)
+    if m:
+        return int(m.group(1)) * 60 + (int(m.group(2)) if m.group(2) else 0)
+    # "1시간 30분" / "1시간"
+    m = re.search(r"(\d+)시간(?:\s*(\d+)분)?", raw)
+    if m:
+        return int(m.group(1)) * 60 + (int(m.group(2)) if m.group(2) else 0)
+    return None
 
 
 def validate_required_fields(row: dict) -> list[str]:
