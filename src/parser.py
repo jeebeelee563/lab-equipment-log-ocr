@@ -136,6 +136,7 @@ def _is_data_entry_header(row_items: list[dict]) -> bool:
 # ---------------------------------------------------------------------------
 
 # Maps header text → canonical field name
+# Includes common OCR misread variants (e.g. '시자' for '시작', '시간' alone)
 _HEADER_TO_FIELD = {
     "날짜": "date", "일자": "date", "일시": "date", "date": "date",
     "장비": "equipment_name", "기기": "equipment_name", "장비명": "equipment_name",
@@ -145,7 +146,10 @@ _HEADER_TO_FIELD = {
     "소속": "affiliation", "기관": "affiliation", "소속기관": "affiliation",
     "affiliation": "affiliation", "organization": "affiliation",
     "시작": "start_time", "시작시간": "start_time", "start": "start_time",
+    "시자": "start_time",   # OCR misread of '시작'
+    "시간": "start_time",   # bare '시간' defaults to start (will be corrected below)
     "종료": "end_time", "종료시간": "end_time", "end": "end_time",
+    "종료시": "end_time",   # truncated OCR variant
     "사용시간": "duration", "duration": "duration",
     "목적": "purpose", "사용목적": "purpose", "용도": "purpose", "purpose": "purpose",
     "비고": "notes", "메모": "notes", "notes": "notes", "remark": "notes",
@@ -252,23 +256,42 @@ def _parse_date(text: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 _TIME_RANGE_PATTERNS = [
+    # HH:MM - HH:MM  (colon separator)
     r"(\d{1,2}:\d{2})\s*[-~–]\s*(\d{1,2}:\d{2})",
+    # HH.MM - HH.MM  (period — OCR often reads ':' as '.')
+    r"(\d{1,2}\.\d{2})\s*[-~–]\s*(\d{1,2}\.\d{2})",
+    # Korean: 14시 - 15시
     r"(\d{1,2}시(?:\s*\d{1,2}분)?)\s*[-~–]\s*(\d{1,2}시(?:\s*\d{1,2}분)?)",
-    # Two bare HH:MM tokens with no separator (common in hand-written tables)
-    r"(\d{1,2}:\d{2})\s+(\d{1,2}:\d{2})",
+    # Two adjacent bare tokens with no separator (separate table cells joined)
+    r"(\d{1,2}[:.]\d{2})\s+(\d{1,2}[:.]\d{2})",
 ]
 
 
 def _normalise_time_token(token: str) -> Optional[str]:
+    """Convert various time token formats → HH:MM."""
     token = token.strip()
+    # HH:MM
     m = re.fullmatch(r"(\d{1,2}):(\d{2})", token)
     if m:
         return f"{int(m.group(1)):02d}:{m.group(2)}"
+    # HH.MM  — OCR frequently substitutes '.' for ':'
+    m = re.fullmatch(r"(\d{1,2})\.(\d{2})", token)
+    if m:
+        h, mm = int(m.group(1)), int(m.group(2))
+        if 0 <= h <= 23 and 0 <= mm <= 59:
+            return f"{h:02d}:{mm:02d}"
+    # Korean 14시 / 14시30분
     m = re.fullmatch(r"(\d{1,2})시\s*(\d{1,2})?분?", token)
     if m:
         h = int(m.group(1))
         mm = int(m.group(2)) if m.group(2) else 0
         return f"{h:02d}:{mm:02d}"
+    # Bare 4-digit block: 1400 → 14:00
+    m = re.fullmatch(r"(\d{2})(\d{2})", token)
+    if m:
+        h, mm = int(m.group(1)), int(m.group(2))
+        if 0 <= h <= 23 and 0 <= mm <= 59:
+            return f"{h:02d}:{mm:02d}"
     return None
 
 
@@ -389,12 +412,27 @@ def _finalise_record(record: dict, avg_confidence: float) -> dict:
     for field in ("start_time", "end_time"):
         raw = record.get(field, "")
         if raw:
-            # Try to extract and normalise a time token from raw text
-            m = re.search(r"\d{1,2}:\d{2}|\d{1,2}시(?:\s*\d{1,2}분)?", raw)
+            # Match HH:MM, HH.MM, HHMMб or Korean time tokens
+            m = re.search(r"\d{1,2}[:.]\d{2}|\d{4}|\d{1,2}시(?:\s*\d{1,2}분)?", raw)
             if m:
                 record[field] = _normalise_time_token(m.group(0)) or raw
 
-    # Try to extract time range from joined row text if fields still empty
+    # If start_time is missing, scan non-date fields for a time token.
+    # Exclude 'date' to avoid mistaking year digits (e.g. 2024) for a time.
+    if not record.get("start_time"):
+        scan_fields = [k for k in ("notes", "purpose", "affiliation", "equipment_name")
+                       if record.get(k)]
+        all_text = " ".join(str(record[k]) for k in scan_fields)
+        # HH:MM or HH.MM only — avoid bare 4-digit matches that collide with years
+        time_hits = re.findall(r"\d{1,2}[:.]\d{2}", all_text)
+        normalised = [_normalise_time_token(t) for t in time_hits]
+        normalised = [t for t in normalised if t]  # drop None
+        end_val = record.get("end_time", "")
+        candidates = [t for t in normalised if t != end_val]
+        if candidates:
+            record["start_time"] = candidates[0]
+
+    # Full fallback: extract range from joined text when both fields empty
     if not record.get("start_time") and not record.get("end_time"):
         row_text = " ".join(str(v) for v in record.values())
         start, end = _parse_time_range(row_text)
